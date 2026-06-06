@@ -37,6 +37,9 @@
 #include <sys/utsname.h>
 #include <sys/vfs.h>
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 /* sysfs vs usbfs:
  * opening a usbfs node causes the device to be resumed, so we attempt to
@@ -1362,6 +1365,9 @@ static int op_wrap_sys_device(struct libusb_context *ctx,
 		r = ioctl(fd, IOCTL_USBFS_CONNECTINFO, &ci);
 		if (r < 0) {
 			usbi_err(ctx, "connectinfo failed, errno=%d", errno);
+#ifdef __ANDROID__
+			__android_log_print(ANDROID_LOG_WARN, "pixdr-libusb", "wrap fd %d connectinfo failed errno=%d", fd, errno);
+#endif
 			return LIBUSB_ERROR_IO;
 		}
 		/* There is no ioctl to get the bus number. We choose 0 here
@@ -1378,11 +1384,21 @@ static int op_wrap_sys_device(struct libusb_context *ctx,
 		return LIBUSB_ERROR_NO_MEM;
 
 	r = initialize_device(dev, busnum, devaddr, NULL, fd);
-	if (r < 0)
+	if (r < 0) {
+#ifdef __ANDROID__
+		static int init_fail_logs = 0;
+		if (init_fail_logs++ < 5)
+			__android_log_print(ANDROID_LOG_WARN, "pixdr-libusb", "wrap fd %d initialize_device failed r=%d", fd, r);
+#endif
 		goto out;
+	}
 	r = usbi_sanitize_device(dev);
-	if (r < 0)
+	if (r < 0) {
+#ifdef __ANDROID__
+		__android_log_print(ANDROID_LOG_WARN, "pixdr-libusb", "wrap fd %d sanitize_device failed r=%d", fd, r);
+#endif
 		goto out;
+	}
 	/* Consider the device as connected, but do not add it to the managed
 	 * device list. */
 	usbi_atomic_store(&dev->attached, 1);

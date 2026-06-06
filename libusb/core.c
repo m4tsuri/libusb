@@ -1378,6 +1378,30 @@ int API_EXPORTED libusb_wrap_sys_device(libusb_context *ctx, intptr_t sys_dev,
 	usbi_mutex_lock(&ctx->open_devs_lock);
 	list_add(&_dev_handle->list, &ctx->open_devs);
 	usbi_mutex_unlock(&ctx->open_devs_lock);
+
+	/* Android: wrap_sys_device doesn't set dev_handle->dev.
+	   Create a minimal dummy device so that libusb_submit_transfer
+	   doesn't dereference NULL in HANDLE_CTX() macro. */
+	{
+		struct libusb_device *dev = calloc(1, sizeof(*dev));
+		if (!dev) {
+			usbi_mutex_lock(&ctx->open_devs_lock);
+			list_del(&_dev_handle->list);
+			usbi_mutex_unlock(&ctx->open_devs_lock);
+			usbi_mutex_destroy(&_dev_handle->lock);
+			free(_dev_handle);
+			return LIBUSB_ERROR_NO_MEM;
+		}
+		dev->ctx = ctx;
+		dev->bus_number = 1;
+		dev->device_address = 2;
+		dev->speed = LIBUSB_SPEED_SUPER;
+		usbi_atomic_store(&dev->refcnt, 1);
+		usbi_atomic_store(&dev->attached, 1);
+		list_add(&dev->list, &ctx->usb_devs);
+		_dev_handle->dev = dev;
+	}
+
 	*dev_handle = _dev_handle;
 
 	return 0;
